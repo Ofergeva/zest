@@ -1,0 +1,250 @@
+// Zest — unit testing for ZZ
+//
+// A test is a top-level function with no parameters whose name starts with `test`:
+//
+//   <- { eq, ok } = "path/to/zest/zest"
+//   <- { add } = "./math"
+//
+//   Z testAddsNumbers()
+//     eq(add(2, 2), 4)
+//   ;
+//
+// Run with: zest [files or folders]
+//
+// Assertions throw on failure; the runner catches the failure, reports it with the
+// .zz line it came from, and moves on to the next test. Assertions are generic, so
+// both sides must have the same type: eq(total, "3") doesn't compile when total is i.
+//
+// Optional hooks, also found by name: beforeAll, afterAll, beforeEach, afterEach.
+
+// ---------------------------------------------------------------------------
+// Equality and value formatting (runtime). ZZ values at runtime:
+//   s/i/f/b -> string/number/boolean, _ -> null, arrays -> arrays,
+//   structs -> class instances, J -> plain objects, maps -> Map,
+//   plain enum variants -> strings, variants with values -> frozen { $tag, $0, ... }
+// ---------------------------------------------------------------------------
+
+$js {
+class ZestFailure extends Error {
+  constructor(message, details) {
+    super(message);
+    this.name = "ZestFailure";
+    this.zest = details;
+  }
+}
+
+class ZestSkip extends Error {
+  constructor(reason) {
+    super(reason);
+    this.name = "ZestSkip";
+    this.zestSkip = true;
+  }
+}
+
+function __zestIsStruct(v) {
+  const proto = Object.getPrototypeOf(v);
+  return proto !== null && proto !== Object.prototype && proto !== Array.prototype && !(v instanceof Map);
+}
+
+// First place where a and b differ: { path, a, b }, or null when they're equal
+function __zestDiff(a, b, path) {
+  if (Object.is(a, b)) return null;
+  if (typeof a === "number" && typeof b === "number" && a === b) return null; // 0 and -0
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return { path, a, b };
+
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b)) return { path, a, b };
+    for (let i = 0; i < Math.min(a.length, b.length); i++) {
+      const d = __zestDiff(a[i], b[i], `${path}[${i}]`);
+      if (d) return d;
+    }
+    if (a.length !== b.length) return { path: `${path}.len()`, a: a.length, b: b.length };
+    return null;
+  }
+
+  if (a instanceof Map || b instanceof Map) {
+    if (!(a instanceof Map) || !(b instanceof Map)) return { path, a, b };
+    for (const [k, v] of a) {
+      const at = `${path}.get(${__zestFormat(k)})`;
+      if (!b.has(k)) return { path: at, a: v, b: undefined };
+      const d = __zestDiff(v, b.get(k), at);
+      if (d) return d;
+    }
+    for (const [k, v] of b) {
+      if (!a.has(k)) return { path: `${path}.get(${__zestFormat(k)})`, a: undefined, b: v };
+    }
+    return null;
+  }
+
+  if (Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return { path, a, b };
+  if (a.$tag !== undefined && a.$tag !== b.$tag) return { path, a, b };
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const k of keys) {
+    const sub = /^\$\d+$/.test(k) ? `${path}.${a.$tag}[${k.slice(1)}]` : `${path}.${k}`;
+    if (!(k in a) || !(k in b)) return { path: sub, a: a[k], b: b[k] };
+    const d = __zestDiff(a[k], b[k], sub);
+    if (d) return d;
+  }
+  return null;
+}
+
+// ZZ-flavoured rendering of a runtime value
+function __zestFormat(v, depth = 0) {
+  if (v === undefined) return "(missing)";
+  if (v === null) return "_";
+  if (typeof v === "string") return JSON.stringify(v);
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  if (typeof v === "function") return `<function ${v.name || "?"}>`;
+  if (depth > 6) return "…";
+  const f = (x) => __zestFormat(x, depth + 1);
+  if (Array.isArray(v)) return `[${v.map(f).join(", ")}]`;
+  if (v instanceof Map) return `{${[...v].map(([k, x]) => `${f(k)}: ${f(x)}`).join(", ")}}`;
+  if (v.$tag !== undefined) {
+    const vals = Object.keys(v).filter((k) => /^\$\d+$/.test(k)).map((k) => f(v[k]));
+    return `${v.$tag}(${vals.join(", ")})`;
+  }
+  if (__zestIsStruct(v)) {
+    return `${v.constructor.name}(${Object.keys(v).map((k) => f(v[k])).join(", ")})`;
+  }
+  return `{ ${Object.keys(v).map((k) => `${k}: ${f(v[k])}`).join(", ")} }`;
+}
+
+function __zestFail(kind, message, extra) {
+  const details = { kind, ...extra };
+  let text = message;
+  if ("expected" in details) text += `\n  expected: ${details.expected}\n  actual:   ${details.actual}`;
+  if (details.path) text += `\n  first difference at ${details.path}`;
+  throw new ZestFailure(text, { ...details, message });
+}
+}
+
+// ---------------------------------------------------------------------------
+// Equality
+// ---------------------------------------------------------------------------
+
+// actual and expected are deeply equal (structs, arrays, enums, maps, J)
+-><T> Z eq(T#actual T#expected)
+  $js{
+    const d = __zestDiff(actual, expected, "value");
+    if (d) {
+      __zestFail("eq", "values are not equal", {
+        expected: __zestFormat(expected),
+        actual: __zestFormat(actual),
+        path: d.path === "value" ? undefined : `${d.path} (expected ${__zestFormat(d.b)}, got ${__zestFormat(d.a)})`,
+      });
+    }
+  }
+;
+
+// actual and other are not deeply equal
+-><T> Z neq(T#actual T#other)
+  $js{
+    if (!__zestDiff(actual, other, "value")) {
+      __zestFail("neq", `expected a value different from ${__zestFormat(other)}`, {});
+    }
+  }
+;
+
+// Floats within a tolerance: near(area, 3.14, 0.01)
+->Z near(f#actual f#expected f#tolerance)
+  $js{
+    if (!(Math.abs(actual - expected) <= tolerance)) {
+      __zestFail("near", `not within ±${tolerance}`, { expected: `${expected} ±${tolerance}`, actual: String(actual) });
+    }
+  }
+;
+
+// ---------------------------------------------------------------------------
+// Conditions
+// ---------------------------------------------------------------------------
+
+->Z ok(b#condition)
+  $js{
+    if (condition !== true) __zestFail("ok", "expected true, got false", {});
+  }
+;
+
+->Z notOk(b#condition)
+  $js{
+    if (condition !== false) __zestFail("notOk", "expected false, got true", {});
+  }
+;
+
+// ok() with your own explanation in the report
+->Z check(b#condition s#why)
+  $js{
+    if (condition !== true) __zestFail("check", why, {});
+  }
+;
+
+// ---------------------------------------------------------------------------
+// Strings and arrays
+// ---------------------------------------------------------------------------
+
+->Z contains(s#text s#part)
+  $js{
+    if (!text.includes(part)) {
+      __zestFail("contains", `text does not contain ${__zestFormat(part)}`, { expected: `text containing ${__zestFormat(part)}`, actual: __zestFormat(text) });
+    }
+  }
+;
+
+// The array has an element deeply equal to item
+-><T> Z includes(T[]#items T#item)
+  $js{
+    if (!items.some((x) => !__zestDiff(x, item, ""))) {
+      __zestFail("includes", `array does not include ${__zestFormat(item)}`, { expected: `an array including ${__zestFormat(item)}`, actual: __zestFormat(items) });
+    }
+  }
+;
+
+// ---------------------------------------------------------------------------
+// Errors. ZZ has no lambdas: pass a named function with no parameters.
+//   Z divideByZero() divide(1, 0) ;
+//   Z testRejectsZero() fails(divideByZero) ;
+// ---------------------------------------------------------------------------
+
+->Z fails(Z()#action)
+  $js{
+    try {
+      await action();
+    } catch (e) {
+      if (e && e.zest) throw e; // an assertion inside action failed: report that
+      return;
+    }
+    __zestFail("fails", `expected ${action.name || "the function"}() to throw, but it returned normally`, {});
+  }
+;
+
+// Like fails(), and the error message must contain `part`
+->Z failsWith(Z()#action s#part)
+  $js{
+    let message;
+    try {
+      await action();
+    } catch (e) {
+      if (e && e.zest) throw e;
+      message = e && e.message !== undefined ? String(e.message) : String(e);
+    }
+    if (message === undefined) {
+      __zestFail("failsWith", `expected ${action.name || "the function"}() to throw, but it returned normally`, {});
+    }
+    if (!message.includes(part)) {
+      __zestFail("failsWith", "the error message doesn't match", { expected: `an error containing ${__zestFormat(part)}`, actual: __zestFormat(message) });
+    }
+  }
+;
+
+// ---------------------------------------------------------------------------
+// Control
+// ---------------------------------------------------------------------------
+
+// Fail the test right here
+->Z fail(s#message)
+  $js{ __zestFail("fail", message, {}); }
+;
+
+// Stop the test and report it as skipped
+->Z skip(s#reason)
+  $js{ throw new ZestSkip(reason); }
+;

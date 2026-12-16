@@ -1,0 +1,71 @@
+<- { eq, neq, near, ok, notOk, check, contains, includes, fails, failsWith, fail, skip } = "../../zest"
+<- { Point, Shape, checkedDivide } = "./helper"
+
+Z testPasses()
+  eq(1 + 1, 2)
+;
+
+Z testEqStructsDiffer()
+  print("this output belongs to the failing test")
+  eq([Point(1, 2), Point(3, 4)], [Point(1, 2), Point(3, 5)])
+;
+
+Z testEqEnumsDiffer()
+  eq(Shape.Rect(1.0, 2.0), Shape.Circle(1.0))
+;
+
+Z testEqMapsDiffer()
+  {s: i}#counts = { a: 1, b: 2 }
+  eq(counts, { a: 1, b: 3 })
+;
+
+Z testNear()
+  near(3.3, 3.0, 0.1)
+;
+
+Z testOk()
+  ok(1 > 2)
+;
+
+Z testCheck()
+  check(false, "the cart should be empty")
+;
+
+Z testContains()
+  contains("hello world", "planet")
+;
+
+Z testIncludes()
+  includes([1, 2, 3], 9)
+;
+
+Z divideByZero() checkedDivide(1, 0) ;
+Z divideByOne() checkedDivide(1, 1) ;
+
+Z testFailsButDoesNot()
+  fails(divideByOne)
+;
+
+Z testFailsWithWrongMessage()
+  failsWith(divideByZero, "overflow")
+;
+
+Z testRuntimeErrorInImportedModule()
+  i#n = checkedDivide(4, 0)
+  eq(n, 0)
+;
+
+Z testFail()
+  fail("not written yet")
+;
+
+Z testSkipped()
+  skip("waiting for the API")
+;
+
+Z hangForever() $js{ await new Promise(() => {}); } ;
+Z testTimesOut()
+  hangForever()
+;
+
+Z helperNotATest() fail("helpers must not run") ;

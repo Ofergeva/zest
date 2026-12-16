@@ -1,0 +1,55 @@
+<- { eq, near, ok, includes, fails, failsWith } = "../../zest"
+<- { Cart, Item, Discount, emptyCart, counts } = "./cart"
+
+Cart~cart = emptyCart()
+
+// Runs before every test: each test starts from the same cart
+Z beforeEach()
+  cart = emptyCart().add("apple", 2, 0.5).add("pear", 1, 2.0)
+;
+
+Z testAddsNewItems()
+  eq(cart.items, [Item("apple", 2, 0.5), Item("pear", 1, 2.0)])
+;
+
+Z testMergesTheSameSku()
+  Cart#more = cart.add("apple", 3, 0.5)
+  eq(more.items.len(), 2)
+  eq(more.items[0].qty, 5)
+;
+
+Z testAddingLeavesTheOriginalCartUnchanged()
+  Cart#more = cart.add("kiwi", 1, 1.0)
+  eq(cart.items.len(), 2)
+  includes(more.items, Item("kiwi", 1, 1.0))
+;
+
+Z testRemovesItems()
+  eq(cart.remove("apple").items, [Item("pear", 1, 2.0)])
+  eq(cart.remove("nothing").items.len(), 2)
+;
+
+Z testSubtotal()
+  near(cart.subtotal(), 3.0, 0.001)
+;
+
+Z testPercentDiscount()
+  near(cart.with(discount = Discount.Percent(10.0)).total(), 2.7, 0.001)
+;
+
+Z testFixedDiscountNeverGoesBelowZero()
+  eq(cart.with(discount = Discount.Fixed(100.0)).total(), 0.0)
+;
+
+Z testCountsPerSku()
+  eq(counts(cart), { apple: 2, pear: 1 })
+  ok(counts(emptyCart()).len() == 0)
+;
+
+Z addZero() cart.add("apple", 0, 0.5) ;
+Z addOne() cart.add("apple", 1, 0.5) ;
+
+Z testRejectsNonPositiveQuantities()
+  fails(addZero)
+  failsWith(addZero, "quantity must be positive")
+;

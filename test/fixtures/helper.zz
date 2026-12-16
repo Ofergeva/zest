@@ -1,0 +1,14 @@
+->S Point
+  i#x
+  i#y
+;
+
+->E Shape
+  Circle(f)
+  Rect(f, f)
+;
+
+->i Z checkedDivide(i#a i#b)
+  ?(b == 0) >X("division by zero") ;
+  i(a / b)
+;

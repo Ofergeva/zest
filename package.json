@@ -1,0 +1,17 @@
+{
+  "name": "zest",
+  "version": "0.1.0",
+  "description": "Unit testing for ZZ",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "zest": "bin/zest.mjs"
+  },
+  "scripts": {
+    "test": "node test/selftest.mjs",
+    "example": "node bin/zest.mjs examples"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

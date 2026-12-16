@@ -1,0 +1,6 @@
+<- { ok } = "../../zest"
+Z testSpinsForever()
+  i~n = 0
+  @(true) n++ ;
+;
+Z testAfterTheLoop() ok(true) ;

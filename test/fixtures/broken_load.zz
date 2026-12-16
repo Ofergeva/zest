@@ -1,0 +1,4 @@
+<- { ok } = "../../zest"
+print("loading...")
+>X("top-level failure")
+Z testNeverRuns() ok(true) ;

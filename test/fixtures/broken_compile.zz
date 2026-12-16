@@ -1,0 +1,4 @@
+<- { eq } = "../../zest"
+Z testTypeMismatch()
+  eq(1, "one")
+;

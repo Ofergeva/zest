@@ -1,0 +1,67 @@
+// A shopping cart: the code under test
+
+->S Item
+  s#sku
+  i#qty
+  f#price
+;
+
+->E Discount
+  None
+  Percent(f)
+  Fixed(f)
+;
+
+->S Cart
+  Item[]#items
+  Discount#discount
+
+  // Add qty of a product, merging with an existing line
+  Cart Z add(s#sku i#qty f#price)
+    ?(qty <= 0) >X(s"quantity must be positive, got {qty}") ;
+    i~at = -1
+    i~idx = 0
+    @(it#items)
+      ?(it.sku == sku) at = idx ;
+      idx++
+    ;
+    ?(at == -1)
+      with(items = items + [Item(sku, qty, price)])
+    :
+      with(items = items.with(at, items[at].with(qty = items[at].qty + qty)))
+    ;
+  ;
+
+  Cart Z remove(s#sku)
+    Item[]~kept = []
+    @(it#items)
+      ?(it.sku != sku) kept.push(it) ;
+    ;
+    with(items = kept)
+  ;
+
+  f Z subtotal()
+    f~sum = 0.0
+    @(it#items) sum += f(it.qty) * it.price ;
+    sum
+  ;
+
+  f Z total()
+    f#sub = subtotal()
+    f#off = ??(discount)
+      | Discount.None => 0.0
+      | Discount.Percent(p) => sub * p / 100.0
+      | Discount.Fixed(amount) => amount
+    ;
+    ?(off > sub) 0.0 : sub - off ;
+  ;
+;
+
+->Cart Z emptyCart() Cart([], Discount.None) ;
+
+// Quantity per SKU
+->{s: i} Z counts(Cart#cart)
+  {s: i}~out = {}
+  @(it#cart.items) out.set(it.sku, it.qty) ;
+  out
+;
